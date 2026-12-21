@@ -813,12 +813,38 @@ function chart(m){
  const line=(color,list,fn)=>`<polyline fill="none" stroke="${color}" stroke-width="1.6" points="0,${base} ${list.map(p=>p.x+','+fn(p)).join(' ')}"/>`
  return `<section class="stat"><div class="k">LM ilerlemesi · ${fmtDate(start)} – ${fmtDate(end)}</div><svg viewBox="0 -3 300 106" style="width:100%;margin:14px 0">${line('#60a5fa',pts,p=>base*(1-p.a/(total||1)))}${line('#fbbf24',pts,p=>base-(base-10)*p.a/(total||1))}${line('#2dd4bf',pts.filter(p=>p.d<=now),p=>p.y)}</svg><small style="color:#2dd4bf">Gerçek</small> · <small style="color:#60a5fa">%100 hedef</small> · <small style="color:#fbbf24">%90 hedef</small></section>`
 }
+
+function cyclePanel(){
+ const t=todayIso(),s=S.settings,rv=errRv(t),due=errDueList(t)
+ const active=S.errors.filter(e=>!e.done)
+ const reviewed=S.errors.filter(e=>e.hist.some(h=>h.d===t)).length
+ const next=S.errors.map(errDue).filter(d=>d>t).sort()[0]
+ const late=due.filter(e=>errDue(e)<t).length
+ const budget=errCardBudget(),pending=Number.isFinite(budget)?Math.min(due.length,Math.max(0,budget-reviewed)):due.length
+ const beyond=active.filter(e=>e.due>=s.examDate).length
+ const groups=new Map()
+ for(const e of active){
+   const ints=errInts(e,t)
+   const label=(e.fast?'Hızlı':'Standart')+' · '+ints.join(' → ')+' gün'
+   if(!groups.has(label))groups.set(label,Array(ints.length).fill(0))
+   groups.get(label)[Math.min(e.stage,ints.length-1)]++
+ }
+ const stages=Array.from(groups,([label,counts])=>`<div style="margin-top:14px">${label}<div style="display:flex;gap:6px;margin-top:6px">${counts.map((n,i)=>`<div style="flex:1;text-align:center;background:#101923;padding:7px 2px;border-radius:5px"><small class="dim">${i+1}. tur</small><br><b class="mono">${n}</b></div>`).join('')}</div></div>`).join('')
+ return `<section class="stat"><div class="bar"><b>Hata döngüsü</b><span class="dim">${rv?'Review':fmtDate(s.reviewStart)+' · Review başlangıcı'}</span></div>
+ <div class="tools"><span>Bekleyen <b style="color:#fbbf24">${due.length}</b></span><span>Geciken ${late}</span><span>Bugün bakılan ${reviewed}</span></div>
+ <div class="k">Döngüde ${active.length} · Tamamlanan ${S.errors.length-active.length} · Bütçede kalan ${pending} kart</div>
+ ${stages}
+ <p class="hint">Kartlar sıradaki tekrar turuna göre gösterilir. Gecikenler bekleyenlere dahil. ${next?'Sonraki tarih '+fmtDate(next)+'.':''}</p>
+ ${!rv?`<div class="k">Review ve mock · standart 1 → 3 → 7 gün, hızlı 3 → 7 gün</div>`:''}
+ ${beyond?`<p style="color:#fbbf24">${beyond} kart sınav günü veya sonrasına planlı.</p>`:''}</section>${errLoadHtml()}`
+}
+
 function panel(){
  const m=metrics(),s=S.settings
  const bar=(label,v,num)=>`<div class="stat"><div class="bar">${label}<b>%${fmtPct(v.toFixed(1))} ${num}</b></div><progress max="100" value="${v}"></progress></div>`
  return `<div class="stat-grid">${box('Bugün',fmtHM(P.todayMin)+' / '+fmtHM(P.todayCap))}${box('Çalışma günü · '+fmtDate(addDays(s.reviewStart,-1))+' dahil',m.days)}${box('Tamamlanan LM',m.done.length+' / '+m.ms.length)}${box('Kalan LM',m.ms.length-m.done.length)}${box('Kalan LES',m.left)}${box('Bugün LES · çözülen / hedef',m.today+' / '+m.goal)}</div>
  ${bar('Müfredat',100*m.done.length/m.ms.length,'')}${bar('LES',100*P.tot.lesD/P.tot.lesT,`· ${P.tot.lesD}/${P.tot.lesT}`)}${bar('Sınav ağırlıklı kapsam',m.weighted,'')}
- ${chart(m)}<div class="note quiet">Kalan LES · ${fmtH(m.left*s.minPerQ)} tahmini. Tekrar bütçesi sonrası kapasite · ${fmtH(Math.max(0,m.total-Math.max(0,P.todayMin-s.errBudget)))}. Ön okuma ve isteğe bağlı videolar ayrıca zaman alır.</div>`
+ ${cyclePanel()}${chart(m)}<div class="note quiet">Kalan LES · ${fmtH(m.left*s.minPerQ)} tahmini. Tekrar bütçesi sonrası kapasite · ${fmtH(Math.max(0,m.total-Math.max(0,P.todayMin-s.errBudget)))}. Ön okuma ve isteğe bağlı videolar ayrıca zaman alır.</div>`
 }
 function renderTicker(){
  const m=metrics()
