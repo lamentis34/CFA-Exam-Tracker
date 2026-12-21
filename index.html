@@ -342,7 +342,37 @@ input[type=date]{color-scheme:dark}
   .qb-stats{grid-template-columns:1fr 1fr!important}
 }
 </style>
-<style>.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}.tools summary{cursor:pointer;color:var(--dim,#9eb1bf)}.study{border:1px solid #324254;border-radius:8px;padding:12px;margin:10px 0;min-width:0}.tools select{max-width:100%}progress{width:100%;accent-color:#2dd4bf;height:10px}.tools input,.study textarea,.tools select{background:#101923;color:#e1ecf7;border:1px solid #35475a;border-radius:5px;padding:7px}.tools input[type=checkbox]{appearance:auto}.study details{width:100%}</style></head>
+<style>.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}.tools summary{cursor:pointer;color:var(--dim,#9eb1bf)}.study{border:1px solid #324254;border-radius:8px;padding:12px;margin:10px 0;min-width:0}.tools select{max-width:100%}progress{width:100%;accent-color:#2dd4bf;height:10px}.tools input,.study textarea,.tools select{background:#101923;color:#e1ecf7;border:1px solid #35475a;border-radius:5px;padding:7px}.tools input[type=checkbox]{appearance:auto}.study details{width:100%}</style><style>
+progress{appearance:none;-webkit-appearance:none;display:block;height:8px;border:none;background:#263a4c;border-radius:20px;overflow:hidden;color:var(--tone,#42cfbc)}
+progress::-webkit-progress-bar{background:#263a4c;border-radius:20px}
+progress::-webkit-progress-value{background:var(--tone,#42cfbc);border-radius:20px}
+progress::-moz-progress-bar{background:var(--tone,#42cfbc);border-radius:20px}
+.today-data{display:flex;flex-direction:column;gap:14px}
+.today-data .stat-grid{margin:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.today-data .stat,.review-load .curve{border-radius:11px;border-color:#293e50;background:linear-gradient(125deg,#172737,#13202d)}
+.today-data .stat .k,.review-load .curve-h{color:#a0b5c7}
+.today-data .stat-grid .stat{--tone:#58d6c4;padding:14px;position:relative}
+.today-data .stat-grid .stat:nth-child(2),.today-data .stat-grid .stat:nth-child(4){--tone:#b1a4f8}
+.today-data .stat-grid .stat:nth-child(5),.today-data .stat-grid .stat:nth-child(6){--tone:#78b8ff}
+.today-data .stat-grid .v{color:var(--tone);margin-top:6px;font-size:clamp(16px,1.45vw,22px);font-variant-numeric:tabular-nums}
+.meters{display:grid;gap:19px;padding:18px}
+.meter{--tone:#53d9be}.meter:nth-child(2){--tone:#71b8fe}.meter:nth-child(3){--tone:#b1a0fa}
+.meter-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;color:#c7d8e6;font-weight:500;margin-bottom:8px}
+.meter-head b{margin-left:auto;color:var(--tone);font-family:var(--mono);font-size:16px}
+.meter-head small{font:12px var(--mono);color:#99afc4}
+.review-load .curve{padding:15px 16px 10px;margin:12px 0}
+.review-load .curve-h{flex-wrap:wrap;gap:5px;margin-bottom:12px}
+.review-load .curve-h span:first-child{font-size:14px;color:#c4d9ea;font-weight:600}
+.review-load .load .lb{background:#559cce;border-radius:4px 4px 1px 1px}
+.review-load .load .lb[style="height:0.0%"]{background:#33485a}
+.review-load .load .lb.over{background:#e9ab58}
+.review-load .load .lb.t{outline:1px solid #54d7c3;outline-offset:2px}
+.review-load .load .lb span{top:-16px;color:#b7cede;font-size:11px}
+.review-load .load-x{margin-top:7px;color:#98b2c6}
+.review-load .load-cap{border-color:#a1b6c6;opacity:.68}
+@media(max-width:520px){.today-data .stat-grid .stat{padding:10px}.review-load .curve{padding:12px 8px}.review-load .load .lb span{font-size:9px}.meters{padding:13px}}
+</style>
+</head>
 <body>
 <div id="bg" aria-hidden="true"></div>
 <div id="ticker" aria-hidden="true"><div class="track"></div></div>
@@ -810,8 +840,8 @@ function chart(m){
  const pts=[];let total=0
  for(let i=0;i<=N;i++){let d=addDays(start,i);total+=capPlan(d);pts.push({d,x:300*(i+1)/(N+1),a:total,y:100-100*m.done.filter(z=>z.when<=d).length/m.ms.length})}
  const base=100-100*m.done.filter(z=>z.when<start).length/m.ms.length
- const line=(color,list,fn)=>`<polyline fill="none" stroke="${color}" stroke-width="1.6" points="0,${base} ${list.map(p=>p.x+','+fn(p)).join(' ')}"/>`
- return `<section class="stat"><div class="k">LM ilerlemesi · ${fmtDate(start)} – ${fmtDate(end)}</div><svg viewBox="0 -3 300 106" style="width:100%;margin:14px 0">${line('#60a5fa',pts,p=>base*(1-p.a/(total||1)))}${line('#fbbf24',pts,p=>base-(base-10)*p.a/(total||1))}${line('#2dd4bf',pts.filter(p=>p.d<=now),p=>p.y)}</svg><small style="color:#2dd4bf">Gerçek</small> · <small style="color:#60a5fa">%100 hedef</small> · <small style="color:#fbbf24">%90 hedef</small></section>`
+ const line=(color,list,fn)=>`<polyline fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${color==='#fbbf24'?'4 4':'none'}" points="0,${base} ${list.map(p=>p.x+','+fn(p)).join(' ')}"/>`
+ return `<section class="stat"><div class="k">LM ilerlemesi · ${fmtDate(start)} – ${fmtDate(end)}</div><svg viewBox="-3 -4 306 108" style="width:100%;margin:14px 0">${[0,25,50,75,100].map(y=>`<path d="M0 ${y}H300" stroke="#2b4053" stroke-width=".6"/>`).join("")}${line('#60a5fa',pts,p=>base*(1-p.a/(total||1)))}${line('#fbbf24',pts,p=>base-(base-10)*p.a/(total||1))}${line('#2dd4bf',pts.filter(p=>p.d<=now),p=>p.y)}${pts.filter(p=>p.d<=now).slice(-1).map(p=>`<circle cx="${p.x}" cy="${p.y}" r="2.6" fill="#2dd4bf" stroke="#10212f"/>`).join("")}</svg><small style="color:#2dd4bf">Gerçek</small> · <small style="color:#60a5fa">%100 hedef</small> · <small style="color:#fbbf24">%90 hedef</small></section>`
 }
 
 function cyclePanel(){
@@ -836,14 +866,14 @@ function cyclePanel(){
  ${stages}
  <p class="hint">Kartlar sıradaki tekrar turuna göre gösterilir. Gecikenler bekleyenlere dahil. ${next?'Sonraki tarih '+fmtDate(next)+'.':''}</p>
  ${!rv?`<div class="k">Review ve mock · standart 1 → 3 → 7 gün, hızlı 3 → 7 gün</div>`:''}
- ${beyond?`<p style="color:#fbbf24">${beyond} kart sınav günü veya sonrasına planlı.</p>`:''}</section>${errLoadHtml()}`
+ ${beyond?`<p style="color:#fbbf24">${beyond} kart sınav günü veya sonrasına planlı.</p>`:''}</section>`
 }
 
 function panel(){
  const m=metrics(),s=S.settings
- const bar=(label,v,num)=>`<div class="stat"><div class="bar">${label}<b>%${fmtPct(v.toFixed(1))} ${num}</b></div><progress max="100" value="${v}"></progress></div>`
+ const bar=(label,v,num)=>`<div class="meter"><div class="meter-head">${label}<small>${num}</small><b>%${fmtPct(v.toFixed(1))}</b></div><progress aria-label="${label}" max="100" value="${v}"></progress></div>`
  return `<div class="stat-grid">${box('Bugün',fmtHM(P.todayMin)+' / '+fmtHM(P.todayCap))}${box('Çalışma günü · '+fmtDate(addDays(s.reviewStart,-1))+' dahil',m.days)}${box('Tamamlanan LM',m.done.length+' / '+m.ms.length)}${box('Kalan LM',m.ms.length-m.done.length)}${box('Kalan LES',m.left)}${box('Bugün LES · çözülen / hedef',m.today+' / '+m.goal)}</div>
- ${bar('Müfredat',100*m.done.length/m.ms.length,'')}${bar('LES',100*P.tot.lesD/P.tot.lesT,`· ${P.tot.lesD}/${P.tot.lesT}`)}${bar('Sınav ağırlıklı kapsam',m.weighted,'')}
+ <div class="stat meters">${bar('Müfredat',100*m.done.length/m.ms.length,'')}${bar('LES',100*P.tot.lesD/P.tot.lesT,`· ${P.tot.lesD}/${P.tot.lesT}`)}${bar('Sınav ağırlıklı kapsam',m.weighted,'')}</div>
  ${cyclePanel()}${chart(m)}<div class="note quiet">Kalan LES · ${fmtH(m.left*s.minPerQ)} tahmini. Tekrar bütçesi sonrası kapasite · ${fmtH(Math.max(0,m.total-Math.max(0,P.todayMin-s.errBudget)))}. Ön okuma ve isteğe bağlı videolar ayrıca zaman alır.</div>`
 }
 function renderTicker(){
@@ -1023,6 +1053,7 @@ function renderToday(el){
       ${head}
       ${swHtml()}
       ${backupNoteHtml()}
+      <div class="review-load">${errLoadHtml()}</div>
       ${errTodayHtml()}
       ${inReview?`<div class="note amber">Review fazı. ${mockToday?`<b>Bugün ${esc(mockToday.name)}</b> günü.`:''} Bugünün review hedefi Review sekmesinde.</div>`:''}
       <div class="rows">${rows}</div>
@@ -1036,7 +1067,7 @@ function renderToday(el){
       ${logHtml}
     </section>
     <aside class="col">
-      ${panel()}
+      <div class="today-data">${panel()}</div>
 
 
 
