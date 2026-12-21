@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -341,7 +342,7 @@ input[type=date]{color-scheme:dark}
   .qb-stats{grid-template-columns:1fr 1fr!important}
 }
 </style>
-</head>
+<style>.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}.tools summary{cursor:pointer;color:var(--dim,#9eb1bf)}.study{border:1px solid #324254;border-radius:8px;padding:12px;margin:10px 0;min-width:0}.tools select{max-width:100%}progress{width:100%;accent-color:#2dd4bf;height:10px}.tools input,.study textarea,.tools select{background:#101923;color:#e1ecf7;border:1px solid #35475a;border-radius:5px;padding:7px}.tools input[type=checkbox]{appearance:auto}.study details{width:100%}</style></head>
 <body>
 <div id="bg" aria-hidden="true"></div>
 <div id="ticker" aria-hidden="true"><div class="track"></div></div>
@@ -349,11 +350,11 @@ input[type=date]{color-scheme:dark}
   <nav class="nav" aria-label="Bölümler">
     <div class="brand"><b>CFA Level I</b>Şubat 2027<br>Mark Meldrum + CFAI LES</div>
     <button data-v="today">Bugün</button>
-    <button data-v="week">Hafta</button>
+
     <button data-v="calendar">Takvim</button>
     <button data-v="topics">Konular</button>
     <button data-v="errors">Hatalar<span class="nbadge" id="nav-err"></span></button>
-    <button data-v="qbank">MM Q-Bank</button>
+
     <button data-v="log">Kayıtlar</button>
     <button data-v="review">Review ve mock</button>
     <button data-v="settings">Ayarlar</button>
@@ -594,10 +595,10 @@ function migrate(o){
   // v4: hata tekrarı kayıtları
   if(!Array.isArray(o.errors)) o.errors=[];
   for(const e of o.errors){ if(!e.id) e.id=uid(); if(!Array.isArray(e.hist)) e.hist=[]; if(typeof e.stage!=='number') e.stage=0; }
-  return o;
+  o.manual??={};o.skipVideo??={};o.baseDay??=todayIso();o.version=5;return o;
 }
 function mergeDefaults(obj){ const d=DEFAULTS(); const out={...d,...obj}; out.settings={...d.settings,...(obj.settings||{})}; return migrate(out); }
-let S = load();
+let S=mergeDefaults(load());
  
 // ===================== TAKVİM KAPASİTESİ =====================
 function isBlackout(date){ return S.settings.blackouts.some(b => date>=b.from && date<=b.to); }
@@ -647,6 +648,7 @@ function buildRaw(){
       const [n,name,w,pg,vids,les,pp]=lm;
       vids.forEach((v,i)=>out.push({id:`${code}-${n}-v${i+1}`,topic:code,lm:n,lmName:name,type:'video',tier:1,label:v[0],sec:toS(v[1]),est:toS(v[1])/60*s.videoFactor}));
       if(les>0) out.push({id:`${code}-${n}-les`,topic:code,lm:n,lmName:name,type:'q',src:'les',tier:2,label:'CFAI LES soruları',count:les,pp,target:les});
+      if(!les)out.push({id:code+'-'+n+'-manual',topic:code,lm:n,lmName:name,type:'manual',target:0,est:15});
     }
   }
   return out;
@@ -662,7 +664,8 @@ function qbList(){
   return out;
 }
 function remainingMin(it){
-  if(it.type==='video') return doneCount(it.id)>0 ? 0 : it.est;
+  if(it.type==='manual')return S.manual[keyLM(it)]?0:15;
+  if(it.type==='video')return doneCount(it.id)||S.skipVideo[it.id]||!(it.lm?(/EOMQ/.test(it.label)?S.settings.eomq:S.settings.lecture):S.settings.prereq)?0:it.est;
   return Math.max(0, it.target-doneCount(it.id))*S.settings.minPerQ;
 }
  
@@ -673,8 +676,17 @@ function capPlan(d){ const c=capacity(d), r=Number(S.settings.errBudget)||0; if(
 function project(from){
   const s=S.settings;
   const items=buildRaw();
+  if(s.spreadEthics){
+    const groups=['FS-9','FI-1','FI-8','FI-14','EQ-3','EQ-9','DE-3','DE-9','AL-2','AL-6'];
+    groups.forEach((k,i)=>{
+      let block=items.filter(it=>keyLM(it)==='ET-'+(i+1));
+      if(!block.length||!items.some(it=>keyLM(it)===k))return;
+      items.splice(items.indexOf(block[0]),block.length);
+      items.splice(items.findIndex(it=>keyLM(it)===k),0,...block)
+    })
+  }
   const dayPlan={}, itemDays={};
-  let date=from, capLeft=capPlan(date), lastDate=null, overflowMin=0;
+  let date=from, capLeft=Math.max(0,capPlan(date)-Math.max(0,loggedMin(date)-(S.settings.errBudget||0))), lastDate=null, overflowMin=0;
   const end=s.examDate;
   for(const it of items){
     let rem = remainingMin(it);
@@ -752,7 +764,7 @@ function recompute(){
   // atlanan günler (override 0 olan normal çalışma günleri)
   P.skipped={n:0,min:0};
   for(let d=s.startDate; d<s.examDate; d=addDays(d,1)) if(isSkipOverride(d)){ P.skipped.n++; P.skipped.min+=baseCapacity(d); }
-  P.sl=computeSlip();
+  
   P.errReserve=0; for(let d=from; d<s.reviewStart; d=addDays(d,1)) P.errReserve+=capacity(d)-capPlan(d);
 }
  
@@ -766,36 +778,112 @@ function render(){
   recompute();
   renderTicker();
   const el=$('#view');
-  ({today:renderToday, week:renderWeek, calendar:renderCalendar, topics:renderTopics, errors:renderErrors, qbank:renderQbank, log:renderLog, review:renderReview, settings:renderSettings}[view])(el);
+  ({today:renderToday,  calendar:renderCalendar, topics:renderTopics, errors:renderErrors,  log:renderLog, review:renderReview, settings:renderSettings}[view])(el);
   const nb=$('#nav-err'); if(nb){ const n=errDueList(todayIso()).length; nb.textContent=n?String(n):''; }
   swTick();
   $$('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
   save();
 }
  
-function renderTicker(){
-  const s=S.settings;
-  const vsign=v=>v>=0?'▲':'▼';
-  const items=[
-    ['Sınava', `${P.daysToExam} gün`],
-    ['Bugün', `${fmtHM(P.todayMin)} / ${fmtHM(P.todayCap)}`, P.todayCap&&P.todayMin>=P.todayCap?'up':''],
-    ['Biriken', fmtH(P.actual)],
-    ['Plana göre · dün kapanış', fmtH(P.plannedToDate)],
-    ['Sapma · dün kapanış', `${vsign(P.variance)} ${fmtH(Math.abs(P.variance))}`, P.variance>=0?'up':'down'],
-    ...(P.sl?[
-      ['Kayma', `${fmtSigned(P.sl.slipNow)} gün`, P.sl.slipNow>0?'down':'up'],
-      ['Tempo · son '+SLIP_WINDOW+' gün', `%${Math.round(P.sl.pace*100)}`, P.sl.pace>=1?'up':'down'],
-    ]:[]),
-    ['Atlanan', `${P.skipped.n} gün · ${fmtH(P.skipped.min)}`, P.skipped.n?'down':''],
-    ['Plan ilerlemesi', `%${fmtPct((P.tot.est?P.tot.done/P.tot.est*100:0).toFixed(1))}`],
-    ['Review başlangıcı', fmtDate(s.reviewStart)],
-    ['Video', `${P.tot.vidD}/${P.tot.vidT}`],
-    ['LES', `${P.tot.lesD}/${P.tot.lesT}`],
-    ['MM Q-Bank · opsiyonel', `${P.qbTot.done}/${P.qbTot.total}`],
-  ];
-  const html=items.map(([k,v,c])=>`<span class="tk"><span class="tk-k">${k}</span><span class="tk-v ${c||''}">${v}</span></span>`).join('');
-  $('#ticker .track').innerHTML=html+html;
+
+function keyLM(it){return it.topic+'-'+it.lm}
+function complete(k,n){return n>0?doneCount(k+'-les')>=n:!!S.manual[k]}
+function modules(){
+ return TOPICS.flatMap(t=>t.lms.map(([i,name,,,videos,n])=>{
+  const k=t.code+'-'+i
+  return {k,name,n,t,done:complete(k,n),when:n?itemLog(k+'-les').slice().sort((a,b)=>a.d.localeCompare(b.d)).reduce((a,l)=>({c:a.c+l.c,d:a.c>=n?a.d:l.d}),{c:0,d:''}).d:S.manual[k]}
+ }))
 }
+function metrics(){
+ const ms=modules(),done=ms.filter(m=>m.done),s=S.settings,now=todayIso(),end=s.reviewStart
+ let weight=0,covered=0,days=0,total=0
+ for(const t of TOPICS){let w=Number(s.examW[t.code]); weight+=w;covered+=w*done.filter(m=>m.t===t).length/t.lms.length}
+ for(let d=now;d<end;d=addDays(d,1)){if(capPlan(d)>0)days++;total+=capPlan(d)}
+ const today=P.items.filter(i=>i.src==='les').reduce((a,i)=>a+itemLog(i.id).filter(l=>l.d===now).reduce((v,l)=>v+l.c,0),0)
+ const left=P.tot.lesT-P.tot.lesD
+ return {ms,done,days,left,today,total,goal:total?Math.ceil((left+today)*capPlan(now)/total):0,weighted:weight?100*covered/weight:0}
+}
+function box(k,v){return `<div class="stat"><div class="k">${k}</div><div class="v mono">${v}</div></div>`}
+function chart(m){
+ const end=addDays(S.settings.reviewStart,-1),start=S.baseDay,now=todayIso(),N=diffDays(start,end)
+ if(N<1||N>730)return ''
+ const pts=[];let total=0
+ for(let i=0;i<=N;i++){let d=addDays(start,i);total+=capPlan(d);pts.push({d,x:300*(i+1)/(N+1),a:total,y:100-100*m.done.filter(z=>z.when<=d).length/m.ms.length})}
+ const base=100-100*m.done.filter(z=>z.when<start).length/m.ms.length
+ const line=(color,list,fn)=>`<polyline fill="none" stroke="${color}" stroke-width="1.6" points="0,${base} ${list.map(p=>p.x+','+fn(p)).join(' ')}"/>`
+ return `<section class="stat"><div class="k">LM ilerlemesi · ${fmtDate(start)} – ${fmtDate(end)}</div><svg viewBox="0 -3 300 106" style="width:100%;margin:14px 0">${line('#60a5fa',pts,p=>base*(1-p.a/(total||1)))}${line('#fbbf24',pts,p=>base-(base-10)*p.a/(total||1))}${line('#2dd4bf',pts.filter(p=>p.d<=now),p=>p.y)}</svg><small style="color:#2dd4bf">Gerçek</small> · <small style="color:#60a5fa">%100 hedef</small> · <small style="color:#fbbf24">%90 hedef</small></section>`
+}
+function panel(){
+ const m=metrics(),s=S.settings
+ const bar=(label,v,num)=>`<div class="stat"><div class="bar">${label}<b>%${fmtPct(v.toFixed(1))} ${num}</b></div><progress max="100" value="${v}"></progress></div>`
+ return `<div class="stat-grid">${box('Bugün',fmtHM(P.todayMin)+' / '+fmtHM(P.todayCap))}${box('Çalışma günü · '+fmtDate(addDays(s.reviewStart,-1))+' dahil',m.days)}${box('Tamamlanan LM',m.done.length+' / '+m.ms.length)}${box('Kalan LM',m.ms.length-m.done.length)}${box('Kalan LES',m.left)}${box('Bugün LES · çözülen / hedef',m.today+' / '+m.goal)}</div>
+ ${bar('Müfredat',100*m.done.length/m.ms.length,'')}${bar('LES',100*P.tot.lesD/P.tot.lesT,`· ${P.tot.lesD}/${P.tot.lesT}`)}${bar('Sınav ağırlıklı kapsam',m.weighted,'')}
+ ${chart(m)}<div class="note quiet">Kalan LES · ${fmtH(m.left*s.minPerQ)} tahmini. Tekrar bütçesi sonrası kapasite · ${fmtH(Math.max(0,m.total-Math.max(0,P.todayMin-s.errBudget)))}. Ön okuma ve isteğe bağlı videolar ayrıca zaman alır.</div>`
+}
+function renderTicker(){
+ const m=metrics()
+ $('#ticker .track').innerHTML=[['Sınava',P.daysToExam+' gün'],['Bugün',fmtHM(P.todayMin)],['Birikmiş',fmtH(P.actual)],['LM',m.done.length+'/'+m.ms.length],['LES',P.tot.lesD+'/'+P.tot.lesT],['Review',fmtDate(S.settings.reviewStart)]].map(([k,v])=>`<span class="tk"><span class="tk-k">${k}</span><span class="tk-v">${v}</span></span>`).join('').repeat(4)
+}
+function resources(k){
+ const mins=S.free.filter(e=>e.pre===k).reduce((a,e)=>a+e.m,0)
+ return `<div class="tools"><label>NotebookLM ${mins?'· '+mins+' dk':''} <input type="number" class="mini" min="1" placeholder="dk" id="pre-${k}"></label><button class="btn sm" data-plus="pre" data-key="${k}">Kaydet</button>
+ <details><summary>MM videoları · opsiyonel</summary>${P.items.filter(i=>keyLM(i)===k&&i.type==='video').map(i=>`<div class="tools">${esc(i.label)} · ${fmtClock(i.sec)} ${doneCount(i.id)?'✓ İzlendi':`${S.skipVideo[i.id]?'Atlandı':`<input class="mini" data-min="${i.id}" placeholder="dk" type="number" min="1"><label><input type="checkbox" data-act="vid" data-id="${i.id}"> İzledim</label>`}<button class="btn sm" data-plus="skip" data-key="${i.id}">${S.skipVideo[i.id]?'Geri al':'Atla'}</button>`}</div>`).join('')}</details></div>`
+}
+function manualBtn(k){return `<button class="btn sm" data-plus="manual" data-key="${k}">${S.manual[k]?'Yeniden aç':'LM’yi tamamla'}</button>`}
+function studyRow(it,min,opts){
+ if(it.type==='video')return itemRowHtml(it,min,opts)+`<button class="btn sm" data-plus="skip" data-key="${it.id}">Videoyu atla</button>`
+ const k=keyLM(it)
+ return `<div class="study">${it.type==='manual'?`<b>${k} · ${esc(it.lmName)}</b> ${manualBtn(k)}`:itemRowHtml(it,min,opts)}${resources(k)}</div>`
+}
+function range(from,to,h){
+ if(!from||!to||from>to||from<S.settings.startDate||to>=S.settings.examDate||h===''||!Number.isFinite(+h)||+h<0||+h>24||diffDays(from,to)>730)return alert('Tarihleri ve saati kontrol et.')
+ for(let d=from;d<=to;d=addDays(d,1))S.overrides[d]=+h
+}
+function setPlan(){
+ const s=S.settings
+ if(!confirm('21 Aralık–23 Şubat çalışma saatleri ve boş mock tarihleri önerilen plana göre ayarlansın mı?'))return
+ s.reviewStart='2027-02-01'
+ for(const [a,b,h] of [['12-21','12-21',1.5],['12-22','12-22',0],['12-23','12-23',1.5],['12-24','12-26',2],['12-27','12-27',0],['12-28','01-02',5],['01-03','01-03',0],['01-04','01-31',4],['02-01','02-23',5]]){
+ const date=x=>(x.startsWith('12')?'2026-':'2027-')+x
+ range(date(a),date(b),h)}
+ s.spreadEthics=true;s.order=['QM','EC','CF','FS','FI','EQ','DE','PC','AL','ET']
+ S.mocks.forEach(m=>{let day={A:'01',1:'04',2:'07',3:'10',4:'13',5:'16',6:'19',B:'21'}[m.name.split(' ').pop()];if(day&&m.s1===''&&m.s2===''&&!m.tries?.length)m.date='2027-02-'+day})
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-plus]');if(!b)return
+ const k=b.dataset.key
+ switch(b.dataset.plus){
+ case 'manual':S.manual[k]=S.manual[k]?'':logDate();break
+ case 'pre':{let m=+$('#pre-'+k).value;if(m<=0||m>1440)return;S.free.push({id:uid(),d:logDate(),pre:k,note:'NotebookLM · '+k,m,ts:Date.now()});break}
+ case 'skip':S.skipVideo[k]=!S.skipVideo[k];break
+ case 'range':range($('#fromH').value,$('#toH').value,$('#hoursH').value);break
+ case 'plan':setPlan();break
+ }
+ render()
+})
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
  
 // ---------- BUGÜN ----------
 function itemRowHtml(it, planMin, opts={}){
@@ -876,19 +964,19 @@ function renderToday(el){
   const byId={}; P.items.forEach(i=>byId[i.id]=i);
   let head='';
   if(t<s.startDate) head=`<div class="note">Plan ${fmtDate(s.startDate,true)} günü başlıyor. Aşağıda ilk günün hedefi var.</div>`;
-  else if(kind==='rest') head=`<div class="note">Bugün dinlenme günü. Çalışırsan aşağıdaki <b>Sırada</b> listesinden kaydet; plana sayılmaz, sapmaya artı yazar.</div>`;
+  else if(kind==='rest') head=`<div class="note">Bugün dinlenme günü. Çalışırsan aşağıdaki <b>Sırada</b> listesinden kaydet.</div>`;
   else if(kind==='blackout') head=`<div class="note">Bugün blackout günü olarak işaretli. Çalışabilirsen <b>Sırada</b> listesinden kaydet.</div>`;
   else if(kind==='skip') head=`<div class="note">Bugünü atladın (0 saat). <button class="btn sm" data-act="ovr-clear" data-date="${t}">Geri al</button></div>`;
   else head=`<div class="note quiet">Kapasite ${fmtHM(cap)}${kind==='extra'?' (ek gün)':''}${S.settings.errBudget>0&&t<s.reviewStart&&S.errors.length?`, ${S.settings.errBudget} dk'sı hata tekrarına ayrıldı`:''}. Çalışamayacaksan: <button class="btn sm" data-act="skip-today">Bugünü atla</button></div>`;
  
   const showDate = t<s.startDate ? s.startDate : t;
   const list=(t<s.startDate ? (P.dayPlan[s.startDate]||[]) : plan);
-  const rows=list.map(e=>itemRowHtml(byId[e.id], e.min, {part:e.part})).join('') || `<div class="empty">${t>=s.reviewStart?'Öğrenme kuyruğu bitti — review fazındasın. Review sekmesine bak.':cap>0?'Bugünün planı tamamlandı.':'Bugün için planlanmış öğe yok.'}</div>`;
+  const rows=list.map(e=>studyRow(byId[e.id], e.min, {part:e.part})).join('') || `<div class="empty">${t>=s.reviewStart?'Review dönemi. Review sekmesine bak.':cap>0?'Bugünün planı tamamlandı.':'Bugün için planlanmış öğe yok.'}</div>`;
  
   // sırada bekleyenler
   const planned=new Set(list.map(e=>e.id));
   const nxt=queueNext(planned, 8);
-  const nextRows=nxt.map(it=>{ const fd=(P.itemDays[it.id]||[])[0]; return itemRowHtml(it, fd?fd.min:remainingMin(it), {next:true, date:fd?fd.date:null}); }).join('');
+  const nextRows=nxt.map(it=>{ const fd=(P.itemDays[it.id]||[])[0]; return studyRow(it, fd?fd.min:remainingMin(it), {next:true, date:fd?fd.date:null}); }).join('');
   const nextOpen = list.length===0 || cap===0;
   const nextHtml = nxt.length ? `<details class="nextbox" ${nextOpen?'open':''}><summary>Sırada <span class="dim">· kuyruğun sonraki ${nxt.length} öğesi, buradan da kaydedebilirsin</span></summary><div class="rows">${nextRows}</div></details>` : '';
  
@@ -922,14 +1010,14 @@ function renderToday(el){
       ${logHtml}
     </section>
     <aside class="col">
-      <div class="stat-grid">
-        <div class="stat"><div class="k">${t<s.startDate?'İlk gün':'Bugün'}</div><div class="v mono">${fmtHM(loggedMin(showDate))} <span class="dim">/ ${fmtHM(capacity(showDate))}</span></div></div>
-        <div class="stat"><div class="k">Sapma · dün kapanış</div><div class="v mono ${P.variance>=0?'up':'down'}">${P.variance>=0?'+':'−'}${fmtH(Math.abs(P.variance))}</div><div class="k">${fmtH(P.actualToDate)} / plan ${fmtH(P.plannedToDate)}</div></div>
-        ${slipStatsHtml()}
-      </div>
-      ${progressHtml()}
-      ${renderSlip()}
-      ${P.overflowMin>0?`<div class="note danger">Kuyruk sınav gününe sığmıyor: ${fmtH(P.overflowMin)} açıkta. Günlük saati artır, blackout azalt ya da Ayarlar'da Q-Bank kotasını düşür.</div>`:''}
+      ${panel()}
+
+
+
+
+
+
+
     </aside>
   </div>`;
 }
@@ -1090,128 +1178,197 @@ function renderTopics(el){
     const tt=totals(its); const w=t.lms.reduce((a,l)=>a+l[2],0); const mmH=w*313.92/106.73;
     const lastDay=its.map(i=>(P.itemDays[i.id]||[]).slice(-1)[0]).filter(x=>x&&x.date).map(x=>x.date).sort().pop();
     const firstDay=its.map(i=>(P.itemDays[i.id]||[])[0]).filter(x=>x&&x.date).map(x=>x.date).sort()[0];
-    const pct=tt.est?Math.round(tt.done/tt.est*100):0;
+    const count=t.lms.filter(l=>complete(code+'-'+l[0],l[5])).length,pct=100*count/t.lms.length;
     const rows=t.lms.map(lm=>{
       const [n,name]=lm; const vids=its.filter(i=>i.lm===n&&i.type==='video'); const vd=vids.filter(v=>doneCount(v.id)>0).length;
       const les=byId[`${code}-${n}-les`], qb=P.qb.find(q=>q.id===`${code}-${n}-qb`); const acc=S.acc[`${code}-${n}`]||'';
       const lmDays=its.filter(i=>i.lm===n).flatMap(i=>P.itemDays[i.id]||[]).filter(x=>x.date).map(x=>x.date).sort();
       const when=lmDays.length?`${fmtDate(lmDays[0])}${lmDays[0]!==lmDays[lmDays.length-1]?'–'+fmtDate(lmDays[lmDays.length-1]):''}`:'✓';
-      return `<div class="lmrow"><span class="mono dim">LM${n}</span><span class="lmn">${esc(name)}</span><span class="mono">▶ ${vd}/${vids.length}</span><span class="mono">${les?`LES ${doneCount(les.id)}/${les.count}`:'<span class="dim">LES —</span>'}</span><span class="mono">${qb?`<span class="dim">QB ${doneCount(qb.id)}/${qb.count}${S.qbSkip[qb.id]?' · ✕':''}</span>`:'<span class="dim">QB —</span>'}</span><span class="mono dim">${when}</span><span><input class="mini mono" type="number" min="0" max="100" placeholder="%" value="${acc}" data-acc="${code}-${n}" title="LES doğruluk yüzdesi (review önceliği için)"></span></div>`;
+      return `<div class="lmrow"><span class="mono dim">LM${n}</span><span class="lmn">${esc(name)}</span><span class="mono">▶ ${vd}/${vids.length}</span><span class="mono">${les?`LES ${doneCount(les.id)}/${les.count}`:'<span class="dim">LES —</span>'}</span><span class="mono">${complete(code+"-"+n,lm[5])?"✓":les?"Devam":"Manuel"}</span><span class="mono dim">${when}</span><span><input class="mini mono" type="number" min="0" max="100" placeholder="%" value="${acc}" data-acc="${code}-${n}" title="LES doğruluk yüzdesi (review önceliği için)"></span></div><details style="padding:4px 16px"><summary style="cursor:pointer">LM${n} · Ön okuma ve videolar</summary>${resources(code+'-'+n)}${les?'':manualBtn(code+'-'+n)}</details>`;
     }).join('');
-    return `<details class="tcard" style="--tc:${t.color}"><summary><span class="tc-name">${esc(t.name)}</span><span class="mono dim" title="Ayarlar'daki sınav ağırlığı (resmi 2027 aralığı %${t.examW[0]}–${t.examW[1]})">ağırlık %${fmtPct(s.examW[code])}</span><span class="mono">${fmtH(tt.done)} / ${fmtH(tt.est)}</span><span class="mono dim">MM planı ${fmtH(mmH*60)}</span><span class="mono dim">${firstDay?fmtDate(firstDay)+(lastDay?' – '+fmtDate(lastDay):''):'tamam'}</span><span class="pbar"><i style="width:${pct}%"></i></span></summary><div class="lmhead"><span></span><span>Learning module</span><span>Video</span><span>CFAI LES</span><span>MM Q-Bank (ops.)</span><span>Plan</span><span>Doğruluk</span></div>${rows}</details>`;
+    return `<details class="tcard" style="--tc:${t.color}"><summary><span class="tc-name">${esc(t.name)}</span><span class="mono dim" title="Ayarlar'daki sınav ağırlığı (resmi 2027 aralığı %${t.examW[0]}–${t.examW[1]})">ağırlık %${fmtPct(s.examW[code])}</span><span class="mono">${count} / ${t.lms.length} LM</span><span class="mono dim">LES ${tt.lesD}/${tt.lesT}</span><span class="mono dim">${firstDay?fmtDate(firstDay)+(lastDay?' – '+fmtDate(lastDay):''):count===t.lms.length?'tamam':'—'}</span><span class="pbar"><i style="width:${pct}%"></i></span></summary><div class="lmhead"><span></span><span>Learning module</span><span>Video</span><span>CFAI LES</span><span>Durum</span><span>Plan</span><span>Doğruluk</span></div>${rows}</details>`;
   }).join('');
   el.innerHTML=`<div class="bar"><h1>Konular</h1><span class="dim">Sıra ve ağırlık Ayarlar'dan değiştirilir · Doğruluk sütunu review'da zayıf LM listesini besler</span></div>${cards}`;
 }
  
 // ---------- MM Q-BANK (opsiyonel, plan dışı) ----------
 function currentLmKey(){ const h=P.items.find(it=>it.lm && remainingMin(it)>0.01); return h?`${h.topic}-${h.lm}`:null; }
-function lmStudied(code,n){ const v=P.items.filter(i=>i.topic===code&&i.lm===n&&i.type==='video'); return v.length>0 && v.every(x=>doneCount(x.id)>0); }
-function qbStatus(it, curKey){
-  if(!it.lm) return 'pre';
-  const k=`${it.topic}-${it.lm}`;
-  return k===curKey ? 'cur' : lmStudied(it.topic,it.lm) ? 'done' : 'next';
-}
-function qbRowHtml(it, scope, curKey){
-  const key=`${scope}|${it.id}`, dc=doneCount(it.id), m=actualMin(it.id), skip=!!S.qbSkip[it.id], st=qbStatus(it,curKey);
-  const stTxt={pre:'<span class="dim">prereq</span>', cur:'<span class="st-cur">şu an</span>', done:'<span class="st-done">çalışıldı</span>', next:'<span class="dim">ileride</span>'}[st];
-  const tag=it.lm?`LM${it.lm}`:`P${it.pre}`;
-  const name = scope==='quick' ? `<b class="mono" style="color:${topicColor(it.topic)}">${it.topic}</b> ${esc(it.lmName)}` : esc(it.lmName);
-  const pct=Math.min(100, dc/it.count*100);
-  const inputs = skip ? `<span class="dim q-log">kalan sayısına girmiyor</span>`
-    : `<div class="qlog q-log"><input class="mini mono" type="number" min="1" placeholder="soru" data-qbc="${key}"><input class="mini mono" type="number" min="1" placeholder="dk" data-qbm="${key}"><button class="btn sm" data-act="qblog" data-id="${it.id}" data-key="${key}">Kaydet</button></div>`;
-  return `<div class="qbrow ${skip?'skip':''} ${st==='cur'&&scope!=='quick'?'cur':''}" style="--tc:${topicColor(it.topic)}">
-    <span class="mono dim q-tag">${tag}</span><span class="lmn q-name" title="${esc(it.lmName)}">${name}</span><span class="mono q-st" style="font-size:12px">${stTxt}</span>
-    <span class="q-cnt"><span class="mono">${dc}/${it.count}</span><span class="pbar"><i style="width:${pct.toFixed(1)}%"></i></span></span>
-    <span class="mono dim q-min">${m?fmtHM(m):'—'}</span>${inputs}
-    <button class="ghost q-skip" data-act="qb-skip" data-id="${it.id}" title="${skip?'Bu LM’nin MM sorularını yeniden listeye al':'Bu LM’nin MM sorularını çözmeyeceğim: kalan sayısından düş'}">${skip?'geri al':'çözmeyeceğim'}</button></div>`;
-}
-function renderQbank(el){
-  const s=S.settings, curKey=currentLmKey(), list=P.qb, tot=P.qbTot;
-  const curTopic=curKey?curKey.split('-')[0]:s.order[0];
-  if(!qbOpen) qbOpen=new Set([curTopic]);
-  // özet grupları
-  const g={work:{q:0,lm:0,d:0}, next:{q:0,lm:0}, skip:{q:0,lm:0}};
-  for(const it of list){
-    const left=Math.max(0,it.count-doneCount(it.id)), st=qbStatus(it,curKey);
-    if(S.qbSkip[it.id]){ g.skip.q+=left; g.skip.lm++; }
-    else if(st==='next'){ g.next.q+=left; g.next.lm++; }
-    else { g.work.q+=left; g.work.lm++; g.work.d+=doneCount(it.id); }
-  }
-  const st=(k,v,sub,cls='')=>`<div class="stat"><div class="k">${k}</div><div class="v mono ${cls}">${v}</div><div class="k">${sub}</div></div>`;
-  // hızlı kayıt: şu an çalışılan LM + bir önceki
-  const keys=s.order.flatMap(c=>TOPIC_BY[c].lms.map(l=>`${c}-${l[0]}`));
-  const ci=curKey?keys.indexOf(curKey):-1;
-  const quickKeys = ci>=0 ? [keys[ci-1], keys[ci]].filter(Boolean) : [];
-  const quick=quickKeys.map(k=>list.find(it=>`${it.topic}-${it.lm}`===k)).filter(Boolean);
-  const quickHtml = quick.length ? `<div class="qbquick"><div class="qb-h">Güncel LM'ler <span class="dim">· şu an çalıştığın ve bir önceki LM, hızlı kayıt</span></div>${quick.map(it=>qbRowHtml(it,'quick',curKey)).join('')}</div>` : '';
-  const cards=s.order.map(code=>{
-    const t=TOPIC_BY[code], its=list.filter(i=>i.topic===code); if(!its.length) return '';
-    const ts=qbStats(its); const left=its.filter(i=>!S.qbSkip[i.id]).reduce((a,i)=>a+Math.max(0,i.count-doneCount(i.id)),0);
-    const pct=ts.total?ts.done/ts.total*100:0;
-    return `<details class="qbcard" data-code="${code}" style="--tc:${t.color}" ${qbOpen.has(code)?'open':''}><summary><span class="tc-name">${esc(t.name)}</span><span class="mono">${ts.done}/${ts.total}</span><span class="pbar"><i style="width:${pct.toFixed(1)}%"></i></span><span class="mono dim">kalan ${left}</span><span class="mono dim">${ts.min?fmtH(ts.min):'—'}</span></summary>${its.map(it=>qbRowHtml(it,'list',curKey)).join('')}</details>`;
-  }).join('');
-  el.innerHTML=`<div class="bar"><h1>MM Q-Bank</h1><span class="dim">Opsiyonel · günlük plana, kuyruğa, ilerlemeye ve sapma/kayma hesabına girmez</span></div>
-  <div class="stat-grid qb-stats" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-    ${st('Çözülen', `${tot.done} <span class="dim">/ ${tot.total}</span>`, `%${fmtPct((tot.total?tot.done/tot.total*100:0).toFixed(1))} · ${fmtH(tot.min)} harcandı`)}
-    ${st("Çalıştığın LM'lerde kalan", `${g.work.q} soru`, `${g.work.lm} LM · ${g.work.d} çözüldü`)}
-    ${st("İlerideki LM'lerde", `${g.next.q} soru`, `${g.next.lm} LM`)}
-    ${st('Çözmeyeceğim', `${g.skip.q} soru`, `${g.skip.lm} LM işaretli`, 'dim')}
-  </div>
-  ${quickHtml}
-  <p class="hint">Soru sayısını ve süreyi girip Kaydet'e bas (süre boşsa soru × ${fmtPct(s.minPerQ)} dk yazılır). “Çözmeyeceğim” o LM'yi kalan sayısından düşer, geri alınabilir. ${fmtDate(QB_OFF_FROM)} öncesi QB süreleri o dönem planın parçası olduğu için geçmiş sapma hesabında kalır; bundan sonrası plan dışıdır. Yanlış kaydı Kayıtlar → MM Q-Bank filtresinden düzelt.</p>
-  ${cards}`;
-}
- 
-// ---------- REVIEW ----------
+
+let tab=0,mi=0,ai=0
 function renderReview(el){
-  const s=S.settings; const t=todayIso();
-  const revDays=[]; for(let d=s.reviewStart; d<s.examDate; d=addDays(d,1)) revDays.push(d);
-  const workDays=revDays.filter(d=>capacity(d)>0);
-  const mockMin=S.mocks.length*(270+180);
-  // zayıf LM
-  const weak=[]; for(const code of s.order){ const tt=TOPIC_BY[code]; for(const lm of tt.lms){ const a=S.acc[`${code}-${lm[0]}`]; if(a!==undefined&&a!==''){ const ew=s.examW[code]||8; weak.push({code,lm:lm[0],name:lm[1],acc:Number(a),score:ew*(100-Number(a))}); } } }
-  weak.sort((a,b)=>b.score-a.score);
-  const mocks=S.mocks.slice().sort((a,b)=>a.date<b.date?-1:1).map(m=>`<div class="mockrow"><input type="text" value="${esc(m.name)}" data-mock="${m.id}" data-f="name"><input type="date" value="${m.date}" data-mock="${m.id}" data-f="date" class="mono"><input class="mini mono" type="number" min="0" max="90" placeholder="S1" value="${m.s1}" data-mock="${m.id}" data-f="s1"><input class="mini mono" type="number" min="0" max="90" placeholder="S2" value="${m.s2}" data-mock="${m.id}" data-f="s2"><span class="mono ${m.s1!==''&&m.s2!==''?((Number(m.s1)+Number(m.s2))/180>=0.7?'up':'down'):'dim'}">${m.s1!==''&&m.s2!==''?`%${Math.round((Number(m.s1)+Number(m.s2))/1.8)}`:'—'}</span><span class="dim">${dayKind(m.date)==='blackout'||dayKind(m.date)==='rest'?'⚠ o gün kapasite 0':''}</span><button class="ghost" data-act="mock-del" data-id="${m.id}">✕</button></div>`).join('');
-  // günlük review planı (basit döngü)
-  const plan=revDays.map(d=>{
-    const cap=capacity(d); const mock=S.mocks.find(m=>m.date===d); const over=(P.dayPlan[d]||[]).reduce((a,e)=>a+e.min,0);
-    let what='';
-    if(mock) what=`<b>${esc(mock.name)}</b> — Session 1 + 2 (2×135 dk), akşam yanlışları işaretle`;
-    else if(over>0) what=`<span class="down">Öğrenme kuyruğu taşması ${fmtHM(over)}</span>${cap-over>0.5?` + ${fmtHM(cap-over)} review`:''}`;
-    else if(cap===0) what=`<span class="dim">${dayKind(d)==='blackout'?'blackout':'dinlenme'}</span>`;
-    else { const prevMock=S.mocks.filter(m=>m.date<d).sort((a,b)=>a.date<b.date?1:-1)[0]; const daysLeft=diffDays(d,s.examDate);
-      if(daysLeft<=2) what='Ethics tekrar + formül kağıdı, yeni konu yok, erken yat';
-      let analysisDay=null; if(prevMock){ for(let x=addDays(prevMock.date,1); x<s.examDate; x=addDays(x,1)) if(capacity(x)>0){ analysisDay=x; break; } }
-      if(prevMock&&analysisDay===d) what=`${esc(prevMock.name)} çözüm analizi: her yanlış için LOS'u bul, LES'te o modülden 10 soru`;
-      else what=weak.length?`Zayıf LM'ler: ${weak.slice(0,3).map(w=>`${w.code} LM${w.lm}`).join(', ')} + Ethics okuma`:`Konu tekrarı (Doğruluk girince burada zayıf LM'ler listelenir) + Ethics okuma`; }
-    const note=S.reviewNotes[d]||'';
-    return `<div class="rvrow ${d===t?'today':''}"><span class="mono">${fmtDateShort(d)}</span><span class="mono dim">${cap?fmtHM(cap):''}</span><span>${what}</span><input type="text" placeholder="kendi notun" value="${esc(note)}" data-rn="${d}"><span class="mono dim">${loggedMin(d)?'✓ '+fmtHM(loggedMin(d)):''}</span></div>`;
-  }).join('');
-  el.innerHTML=`<div class="bar"><h1>Review ve mock</h1></div>
-  <div class="grid2">
-    <section class="col">
-      <div class="stat-grid">
-        <div class="stat"><div class="k">Review başlangıcı</div><div class="v"><input type="date" class="mono" id="rv-start" value="${s.reviewStart}"></div></div>
-        <div class="stat"><div class="k">Review çalışma günü</div><div class="v mono">${workDays.length} <span class="dim">/ ${revDays.length} takvim günü</span></div></div>
-        <div class="stat"><div class="k">Review kapasitesi</div><div class="v mono">${fmtH(P.capReview)}</div>${P.capUsedByOverflow>0?`<div class="k down">${fmtH(P.capUsedByOverflow)} öğrenme taşmasına gidiyor</div>`:''}</div>
-        <div class="stat"><div class="k">Mock'lara giden</div><div class="v mono">${fmtH(mockMin)}</div><div class="k">${S.mocks.length} mock × (4,5 sa sınav + 3 sa analiz)</div></div>
-      </div>
-      <h2>Mock sınavlar</h2>
-      <p class="hint">Mock = tam boy deneme: 2 oturum × 90 soru × 135 dk, gerçek sınavla aynı format. LES'te A, B ve Practice Pack 1–5 var (7 adet). Mock + analizi bir günlük kapasitenin 2,5 katı; mock günü 3 saatle bitmez, ertesi gün analiz gerekir. Skorları /90 olarak gir.</p>
-      <div class="mocks">${mocks}</div>
-      <button class="btn sm" data-act="mock-add">+ Mock ekle</button>
-    </section>
-    <aside class="col">
-      <h2>Zayıf LM'ler</h2>
-      <p class="hint">Konular sekmesinde LES doğruluk yüzdesi girdikçe burada sınav ağırlığı × hata oranına göre sıralanır.</p>
-      ${weak.length?`<div class="weak">${weak.slice(0,12).map(w=>`<div class="wk-i"><b style="color:${topicColor(w.code)}">${w.code} LM${w.lm}</b> ${esc(w.name)} <span class="mono ${w.acc<65?'down':''}">%${w.acc}</span></div>`).join('')}</div>`:'<div class="empty">Henüz doğruluk verisi yok.</div>'}
-    </aside>
-  </div>
-  <h2>Günlük review planı</h2>
-  <div class="rvlist">${plan}</div>`;
+ if(!S.mocks[mi]||!attempts(S.mocks[mi])[ai])ai=0;
+ const codes={...ERR_TYPES,uygulama:{l:'Uygulama'},makine:{l:'BA II Plus'}}
+function score(a){return a&&a.s1!==''&&a.s2!==''?(+a.s1 + +a.s2)/1.8:null}
+const pctScore=v=>v==null?'—':'%'+v.toFixed(1)
+function attempts(m){return [m,...(m.tries||[])]}
+ const ms=S.mocks
+ if(!ms[mi]){mi=0;ai=0}
+ const m=ms[mi],a=m&&attempts(m)[ai],first=ms.slice().sort((a,b)=>a.date.localeCompare(b.date)),scores=first.map(score).filter(v=>v!=null)
+ const mean=xs=>xs.length?xs.reduce((x,y)=>x+y,0)/xs.length:null
+ const opts=(arr,i)=>arr.map((v,j)=>`<option value="${j}" ${i===j?'selected':''}>${esc(v)}</option>`).join('')
+ const sel=m?`<div class="tools"><select id="pickMock">${opts(ms.map(x=>x.name),mi)}</select><select id="pickTry">${opts(attempts(m).map((x,i)=>'Deneme '+(i+1)),ai)}</select></div>`:''
+ let out=`<h1>Review ve mock</h1><div class="tools">${['Genel bakış','Mock sınavlar','Mock hataları','Zayıf alanlar'].map((s,i)=>`<button class="btn ${i===tab?'ok':''}" data-task="tab" data-n="${i}">${s}</button>`).join('')}<button class="btn sm" data-task="new">+ Mock</button></div>`
+ const all=ms.flatMap((m,i)=>attempts(m).flatMap((a,j)=>(a.faults||[]).map(f=>({...f,i,j}))))
+ const grouped=(arr)=>Object.entries(arr.reduce((r,k)=>{r[k]=(r[k]||0)+1;return r},{})).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="chip">${esc(k)} · ${n}</span>`).join('')||'Henüz kayıt yok'
+ if(tab===0){
+ out+=`<h2>İlk denemeler</h2><div class="stat-grid">${box('Tamamlanan',scores.length+' / '+ms.length)}${box('Ortalama',pctScore(mean(scores)))}${box('Son',pctScore(scores.at(-1)))}${box('En iyi',pctScore(scores.length?Math.max(...scores):null))}${['s1','s2'].map((k,i)=>box('Oturum '+(i+1),pctScore(mean(ms.filter(x=>x[k]!=='').map(x=>+x[k]/.9))))).join('')}${box('Açık hata · tüm denemeler',all.filter(f=>!f.closed).length)}</div>`
+ out+=first.map(x=>`<div class="study"><div class="tools"><button class="btn" data-task="open" data-n="${ms.indexOf(x)}">${esc(x.name)}</button>${esc(x.date)} · ${pctScore(score(x))} · ${x.analyzed?'Analiz tamam':'Analiz bekliyor'}</div><progress max="100" value="${score(x)||0}"></progress></div>`).join('')
+ out+='<h2>Günlük tekrar notları</h2>'
+ for(let d=S.settings.reviewStart;d<S.settings.examDate&&diffDays(S.settings.reviewStart,d)<365;d=addDays(d,1))out+=`<div class="tools">${fmtDate(d)} · ${fmtHM(capacity(d))} ${ms.map(x=>attempts(x).some(t=>t.date===d)?esc(x.name):'').join(' ')} <input data-rn="${d}" placeholder="Not" value="${esc(S.reviewNotes[d]||'')}"></div>`
+ }
+ if(tab===1&&a){
+ const num=(k,v,max)=>`<input type="number" class="mini" name="${k}" min="0" max="${max}" value="${esc(v??'')}">`
+ out+=sel+`<form id="scoreForm" class="study"><div class="tools"><input required name="title" value="${esc(m.name)}"><input required type="date" name="date" value="${esc(a.date)}">S1 /90 ${num('s1',a.s1,90)} S2 /90 ${num('s2',a.s2,90)} ${pctScore(score(a))}</div><h2>Konu · toplam / doğru</h2>${TOPICS.map(t=>`<div class="tools"><span style="flex:1;color:${t.color}">${t.name}</span>${num(t.code,a.breakdown?.[t.code]?.[0],180)} / ${num('c'+t.code,a.breakdown?.[t.code]?.[1],180)}</div>`).join('')}<div class="tools"><label><input type="checkbox" name="analyzed" ${a.analyzed?'checked':''}> Analiz tamam</label><button class="btn ok">Kaydet</button></div></form><div class="tools"><button class="btn" data-task="retry">+ Yeni deneme</button><button class="btn" data-task="fault">Hata gir</button><button class="ghost" data-task="remove">Mock’u sil</button></div>`
+ }
+ if(tab===2&&a){
+ out+=sel+`<form id="faultForm" class="study"><div class="tools"><select name="session"><option>1</option><option>2</option></select><input class="mini" name="q" type="number" required min="1" max="90" placeholder="Soru"><select name="lm" style="max-width:100%">${modules().map(x=>`<option value="${x.k}">${x.k} · ${esc(x.name)}</option>`).join('')}</select><select name="result"><option>Yanlış</option><option>Tahminle doğru</option></select><select name="kind">${Object.entries(codes).map(([k,v])=>`<option value="${k}">${v.l}</option>`).join('')}</select></div><textarea name="rule" placeholder="Kural veya kısa not" style="width:100%"></textarea><div class="tools"><label><input type="checkbox" name="link"> Hatalar’a da ekle</label><button class="btn ok">Kaydet</button></div></form>`
+ out+=(a.faults||[]).map((f,i)=>`<div class="study">${esc(f.lm)} · S${f.session} #${f.q} · ${esc(f.result)} · ${esc(codes[f.kind].l)}<p>${esc(f.rule)}</p><button class="btn sm" data-task="close" data-n="${i}">${f.closed?'Yeniden aç':'Çözüldü'}</button> <button class="ghost" data-task="delete" data-n="${i}">Sil</button></div>`).join('')
+ }
+ if(tab===3){
+ out+='<h2>Ders bazında doğruluk · ilk denemeler</h2>'+TOPICS.map(t=>{
+ const [n,c]=ms.reduce(([n,c],x)=>{let v=x.breakdown?.[t.code]||[0,0];return [n+ +v[0],c+ +v[1]]},[0,0])
+ return {p:n?(1-c/n)*S.settings.examW[t.code]:-1,html:`<div class="tools"><span style="color:${t.color};flex:1">${t.name}</span>${n?c+' / '+n+' · '+pctScore(100*c/n):'—'}</div>`}
+ }).sort((a,b)=>b.p-a.p).map(x=>x.html).join('')+'<h2>Açık kayıtlar · tüm denemeler</h2><div class="chips">'+grouped(all.filter(x=>!x.closed).map(x=>x.lm))+'</div><h2>Hata türleri</h2><div class="chips">'+grouped(all.map(x=>codes[x.kind].l))+'</div><h2>Birden fazla mock’ta çıkan LM’ler</h2>'+[...new Set(all.map(x=>x.lm))].filter(k=>new Set(all.filter(x=>x.lm===k).map(x=>x.i)).size>1).join(' · ')
+ }
+ el.innerHTML=out
+ el.querySelectorAll('[data-task]').forEach(b=>b.onclick=()=>{
+ const n=+b.dataset.n
+ switch(b.dataset.task){
+ case 'tab':tab=n;break
+ case 'open':mi=n;ai=0;tab=1;break
+ case 'new':mi=ms.push({id:uid(),name:'Mock '+(ms.length+1),date:S.settings.reviewStart,s1:'',s2:''})-1;ai=0;tab=1;break
+ case 'retry':if(score(a)==null)return alert('Önce iki oturumun puanını kaydet.');ai=(m.tries??=[]).push({date:todayIso(),s1:'',s2:''});break
+ case 'fault':tab=2;break
+ case 'remove':if(confirm('Bu mock ve tüm denemeleri silinsin mi?')){ms.splice(mi,1);mi=ai=0}break
+ case 'close':a.faults[n].closed=!a.faults[n].closed;break
+ case 'delete':if(confirm('Mock kaydı silinsin mi? Aktarılan tekrar kartı korunur.'))a.faults.splice(n,1);break
+ }
+ render()
+ })
+ if($('#pickMock'))$('#pickMock').onchange=e=>{mi=+e.target.value;ai=0;render()}
+ if($('#pickTry'))$('#pickTry').onchange=e=>{ai=+e.target.value;render()}
+ if($('#scoreForm'))$('#scoreForm').onsubmit=e=>{
+ e.preventDefault();const v=Object.fromEntries(new FormData(e.target)),breakdown={};let total=0,right=0
+ for(let {code:k} of TOPICS){let n=v[k],c=v['c'+k];if(n===''&&c==='')continue
+ if(n===''||c===''||+c>+n)return alert(k+' toplam ve doğru sayılarını kontrol et.')
+ total+=+n;right+=+c;breakdown[k]=[+n,+c]}
+ if(total>180||v.s1!==''&&v.s2!==''&&(right>+v.s1+ +v.s2||total-right>180-v.s1-v.s2))return alert('Konu toplamları oturum puanlarıyla uyuşmuyor.')
+ m.name=v.title;Object.assign(a,{date:v.date,s1:v.s1,s2:v.s2,analyzed:!!v.analyzed,breakdown});render()
+ }
+ if($('#faultForm'))$('#faultForm').onsubmit=e=>{
+ e.preventDefault();const f=Object.fromEntries(new FormData(e.target))
+ if((a.faults??=[]).some(x=>x.session===f.session&&x.q===f.q))return alert('Bu soru kaydedilmiş.')
+ if(f.link){const [topic,lm]=f.lm.split('-');S.errors.push(errNew({topic,lm,src:'mock',qno:`${m.name} D${ai+1} S${f.session} #${f.q}`,type:({uygulama:'kavram',makine:'hesap'})[f.kind]||f.kind,rule:f.rule,unclear:!f.rule.trim()}))}
+ a.faults.push(f);render()
+ }
 }
- 
-// ---------- AYARLAR ----------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function renderSettings(el){
   const s=S.settings;
   const bo=s.blackouts.slice().sort((a,b)=>a.from<b.from?-1:1).map(b=>`<div class="borow"><input type="date" class="mono" value="${b.from}" data-bo="${b.id}" data-f="from"><span>→</span><input type="date" class="mono" value="${b.to}" data-bo="${b.id}" data-f="to"><input type="text" placeholder="etiket" value="${esc(b.label||'')}" data-bo="${b.id}" data-f="label"><span class="mono dim">${diffDays(b.from,b.to)+1} gün</span><button class="ghost" data-act="bo-del" data-id="${b.id}">✕</button></div>`).join('');
@@ -1231,6 +1388,8 @@ function renderSettings(el){
     <div class="form-l">Dinlenme günleri <div class="chips">${rest}</div></div>
     <h2>Blackout dönemleri</h2>
     <div class="bolist">${bo}</div><button class="btn sm" data-act="bo-add">+ Dönem ekle</button>
+    <h2>Dönem kapasitesi</h2><div class="tools"><input type="date" id="fromH"><input type="date" id="toH"><input type="number" class="mini" id="hoursH" min="0" max="24" step=".5" placeholder="Saat"><button class="btn sm" data-plus="range">Uygula</button></div>
+    <button class="btn" data-plus="plan">31 Ocak planını uygula</button><p class="hint">21–27 Aralık kısıtlı, 28 Aralık–2 Ocak 5 sa, 3 Ocak boş, 4–31 Ocak 4 sa, 1–23 Şubat 5 sa. Review 1 Şubat. Konu sırası ve boş mock tarihleri güncellenir.</p>
     <h2>Gün bazlı değişiklikler</h2>
     <div class="chips">${ovr}</div>
    </section>
@@ -1240,9 +1399,10 @@ function renderSettings(el){
       <label>Video çarpanı <input type="number" class="mono" step="0.05" min="1" data-s="videoFactor" value="${s.videoFactor}"><span class="dim">izleme × (durdurma, not)</span></label>
       <label>Soru başına dk <input type="number" class="mono" step="0.25" min="0.5" data-s="minPerQ" value="${s.minPerQ}"><span class="dim">çözüm + çözümü okuma</span></label>
       <label>Hata tekrarı bütçesi (dk/gün) <input type="number" class="mono" step="5" min="0" data-s="errBudget" value="${s.errBudget}"><span class="dim">review fazına kadar her çalışma gününden öğrenme kuyruğuna düşülür</span></label>
-      <label class="chip-l"><input type="checkbox" data-s="prereq" ${s.prereq?'checked':''}> Prereq videolarını dahil et (Econ 9:21 + FSA 7:50 video; prereq Q-Bank soruları MM Q-Bank sekmesine eklenir)</label>
+      <label class="chip-l"><input type="checkbox" data-s="prereq" ${s.prereq?'checked':''}> Prereq videolarını dahil et (Econ 9:21 + FSA 7:50 video)</label>
+      <label><input type="checkbox" data-s="spreadEthics" ${s.spreadEthics?'checked':''}> Ethics modüllerini FSA, FI, EQ, DE ve AL arasına dağıt</label><label><input type="checkbox" data-s="lecture" ${s.lecture?'checked':''}> MM konu videolarını plana ekle</label><label><input type="checkbox" data-s="eomq" ${s.eomq?'checked':''}> EOMQ videolarını plana ekle</label>
     </div>
-    <div class="note quiet">Plan: video ${fmtH(P.items.filter(i=>i.type==='video').reduce((a,i)=>a+i.est,0))} · LES ${P.tot.lesT} soru ${fmtH(P.tot.lesT*s.minPerQ)} · toplam ${fmtH(P.tot.est)} / öğrenme kapasitesi ${fmtH(P.capLearn)} · kuyruk bitişi ${P.learningEnd?fmtDate(P.learningEnd):'—'}${P.errReserve>0?` (bugünden itibaren ${fmtH(P.errReserve)} hata tekrarına ayrıldı)`:''}. MM Q-Bank (${P.qbTot.total} soru) plan dışı.</div>
+    <div class="note quiet">Konu bitiş hedefi · ${fmtDate(addDays(s.reviewStart,-1))} · Kalan ${metrics().left} LES sorusu</div>
     <h2>Konu sırası ve sınav ağırlığı</h2>
     <p class="hint">Ağırlık kutusu Konular sekmesinde ve zayıf-LM sıralamasında kullanılır. Sağdaki gri değer CFA Institute'un 2027 resmi aralığı.</p>
     <div class="olist">${order}</div>
@@ -1377,7 +1537,7 @@ function errNoteHtml(e){
 // ---------- Bugün ekranındaki kartlar ----------
 function errCardHtml(e){
   const t=todayIso(), c=errColor(e), last=(e.hist||[]).slice(-1)[0], doneToday=last&&last.d===t;
-  const head=`<div class="ec-h"><span class="ec-t">${esc(e.tag)}${e.unclear?' <span class="badge warn">anlamadım</span>':''}</span><span class="ec-m">${doneToday?'':errDueTxt(e)} ${errDotsHtml(e)}</span></div><div class="ec-ref">${errRefHtml(e)}</div>`;
+  const head=`<div class="ec-h"><span class="ec-t">${esc(e.tag||errLmTag(e)+" · #"+e.qno)}${e.unclear?' <span class="badge warn">anlamadım</span>':''}</span><span class="ec-m">${doneToday?'':errDueTxt(e)} ${errDotsHtml(e)}</span></div><div class="ec-ref">${errRefHtml(e)}</div>`;
   if(!doneToday){
     const run=errRun&&errRun.id===e.id;
     const act = run
@@ -1446,10 +1606,10 @@ function errFormHtml(){
       <label>LM<select data-ef="lm" id="ef-lm">${errLmOpts(d.topic,d.lm)}</select></label>
       <label>Kaynak<select data-ef="src">${Object.entries(ERR_SRC).map(([k,l])=>opt(k,l,d.src)).join('')}</select></label>
       <label>Soru no<input data-ef="qno" class="mono" value="${esc(d.qno)}" placeholder="14"></label>
-      <label class="full">Sorunun ilk kelimeleri <i>numara kayarsa soruyu bununla bulursun</i><input data-ef="first" value="${esc(d.first)}" placeholder="An analyst estimates a 40%…"></label>
-      <label class="full">Etiket <i>tekrardan önce görünen tek bilgi, cevabı ele vermesin: "Annuity değerleme", "Annuity due BGN" değil</i><input data-ef="tag" value="${esc(d.tag)}" placeholder="Bayes, koşullu olasılık"></label>
+<details class="full"><summary>Ek bilgiler · opsiyonel</summary>      <label class="full">Sorunun ilk kelimeleri <i>numara kayarsa soruyu bununla bulursun</i><input data-ef="first" value="${esc(d.first)}" placeholder="An analyst estimates a 40%…"></label>      <label class="full">Etiket <i>tekrardan önce görünen tek bilgi, cevabı ele vermesin: "Annuity değerleme", "Annuity due BGN" değil</i><input data-ef="tag" value="${esc(d.tag)}" placeholder="Bayes, koşullu olasılık"></label>      <label class="full">Hatam <i>somut olarak ne yaptın; "dikkatsizlik" değil, neyi yanlış yaptığın</i><textarea data-ef="mistake" rows="2" placeholder="Paydaya sadece “beat” dalının olasılığını koydum">${esc(d.mistake)}</textarea></label></details>
+
       <label class="full">Hata tipi<select data-ef="type">${Object.entries(ERR_TYPES).map(([k,v])=>opt(k,v.l+(v.fast?' · hızlı şerit':''),d.type)).join('')}</select></label>
-      <label class="full">Hatam <i>somut olarak ne yaptın; "dikkatsizlik" değil, neyi yanlış yaptığın</i><textarea data-ef="mistake" rows="2" placeholder="Paydaya sadece “beat” dalının olasılığını koydum">${esc(d.mistake)}</textarea></label>
+
       <label class="full">Kural <i>“şunu görürsem → şunu yaparım”, 1-2 satır</i><textarea data-ef="rule" rows="2" placeholder="“Gözlendi / verildi” görürsem → önce ağaç çiz, payda = kanıtı üreten tüm yolların toplamı">${esc(d.rule)}</textarea></label>
       <label class="full">Detay <i>opsiyonel: sınır durumları, uzun açıklama</i><textarea data-ef="detail" rows="2">${esc(d.detail)}</textarea></label>
     </div>
@@ -1469,7 +1629,7 @@ function errListHtml(){
   const k=e=>errDue(e)||'9999';
   xs.sort((a,b)=>k(a)<k(b)?-1:k(a)>k(b)?1:(b.ts||0)-(a.ts||0));
   if(!xs.length) return `<div class="empty quiet">${S.errors.length?'Bu filtreye uyan kayıt yok.':'Henüz hata kaydı yok. Yukarıdaki formdan ilkini ekle.'}</div>`;
-  return `<div class="elist">${xs.map(e=>`<details class="erow c-${errColor(e)}"><summary><span class="er-t"><b>${esc(e.tag)}</b>${e.unclear?' <span class="badge warn">anlamadım</span>':''}<div class="er-s">${errRefHtml(e)}</div></span>${errDotsHtml(e)}<span class="er-d">${errDueTxt(e)}</span></summary>
+  return `<div class="elist">${xs.map(e=>`<details class="erow c-${errColor(e)}"><summary><span class="er-t"><b>${esc(e.tag||errLmTag(e)+" · #"+e.qno)}</b>${e.unclear?' <span class="badge warn">anlamadım</span>':''}<div class="er-s">${errRefHtml(e)}</div></span>${errDotsHtml(e)}<span class="er-d">${errDueTxt(e)}</span></summary>
     <div class="er-b">${errNoteHtml(e)}<div class="ec-act" style="margin-top:8px"><button class="btn sm" data-act="err-edit" data-id="${e.id}">Düzenle</button><button class="btn sm danger" data-act="err-del" data-id="${e.id}">Sil</button></div></div></details>`).join('')}</div>`;
 }
 function errLoadHtml(){
@@ -1490,7 +1650,7 @@ function errRulesHtml(){
     body+=`<div class="rs-t" style="color:${topicColor(code)}">${esc(TOPIC_BY[code].name)}</div>`;
     const lms=[...new Set(tx.map(e=>e.lm))].sort((a,b)=>a-b);
     for(const lm of lms){ const lmName=(TOPIC_BY[code].lms.find(l=>l[0]===lm)||[0,''])[1];
-      body+=`<div class="rs-lm">LM${lm} ${esc(lmName)}</div>`+tx.filter(e=>e.lm===lm).map(e=>`<div class="rs-i"><span class="cdot c-${errColor(e)}"></span><span><b>${esc(e.tag)}</b>${esc(e.rule)}</span></div>`).join(''); }
+      body+=`<div class="rs-lm">LM${lm} ${esc(lmName)}</div>`+tx.filter(e=>e.lm===lm).map(e=>`<div class="rs-i"><span class="cdot c-${errColor(e)}"></span><span><b>${esc(e.tag||errLmTag(e)+" · #"+e.qno)}</b>${esc(e.rule)}</span></div>`).join(''); }
   }
   return `<details class="nextbox rsheet" id="rulesheet" ${errRulesOpen?'open':''}><summary>Kural sayfası <span class="dim">· kendi yazdığın kurallar, konu ve LM sırasıyla; son hafta için</span></summary>
     <div class="chips" style="margin:8px 0 4px"><label class="chip"><input type="checkbox" id="rs-ry" ${ry?'checked':''}> Sadece kırmızı ve sarı</label><button class="btn sm" data-act="rs-print">Yazdır / PDF</button></div>
@@ -1540,7 +1700,7 @@ function renderErrors(el){
         <label>Kart başına süre<span class="mono" style="color:var(--text);padding:5px 0">${fmtPct(mpc.toFixed(1))} dk <span class="dim">${nS<8?'· varsayılan':'· son '+nS+' tekrar'}</span></span></label>
       </div>
       <p class="hint">Bütçe her çalışma gününden öğrenme kuyruğu için düşülür (review fazı hariç). 0 yaparsan hiç düşülmez ve bekleyen bütün kartlar gösterilir.</p>
-      ${unc.length?`<h2>Anlamadıklarım</h2><div class="weak">${unc.map(e=>`<div class="wk-i"><b style="color:${topicColor(e.topic)}">${errLmTag(e)}</b> ${esc(e.tag)}<button class="ghost" data-act="err-edit" data-id="${e.id}" style="margin-left:auto">kural yaz</button></div>`).join('')}</div>`:''}
+      ${unc.length?`<h2>Anlamadıklarım</h2><div class="weak">${unc.map(e=>`<div class="wk-i"><b style="color:${topicColor(e.topic)}">${errLmTag(e)}</b> ${esc(e.tag||errLmTag(e)+" · #"+e.qno)}<button class="ghost" data-act="err-edit" data-id="${e.id}" style="margin-left:auto">kural yaz</button></div>`).join('')}</div>`:''}
       ${lmRows?`<h2>LM bazında</h2><div class="weak">${lmRows}</div>`:''}
       ${typeRows?`<h2>Hata tipleri</h2><div class="weak">${typeRows}</div>`:''}
       <h2>Excel ve yedek</h2>
@@ -1631,9 +1791,9 @@ document.addEventListener('click', e=>{
   else if(a==='err-save'){
     const d=errDraft, msg=$('#ef-msg'), need=[];
     const tr=k=>String(d[k]||'').trim();
-    if(!tr('qno')&&!tr('first')) need.push('soru no ya da ilk kelimeler');
-    if(!tr('tag')) need.push('etiket');
-    if(!tr('mistake')) need.push('hatam');
+    if(!tr('qno')&&!errEditId) need.push('soru no');
+
+
     if(!tr('rule')&&!d.unclear) need.push('kural (ya da "anlamadım")');
     if(need.length){ if(msg) msg.textContent='Eksik: '+need.join(', '); return; }
     const clean={topic:d.topic, lm:Number(d.lm)||0, src:d.src, qno:tr('qno'), first:tr('first'), tag:tr('tag'), type:d.type, mistake:tr('mistake'), rule:tr('rule'), detail:tr('detail'), unclear:!!d.unclear};
@@ -1712,7 +1872,7 @@ document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) swTick(
 // ===================== OLAYLAR =====================
 function logDate(){ return todayIso()<S.settings.startDate?S.settings.startDate:todayIso(); }
 function addLog(id, c, m){ S.items[id]=S.items[id]||{log:[]}; S.items[id].log.push({id:uid(), d:logDate(), c, m, ts:Date.now()}); }
-function applyImport(text){ const obj=JSON.parse(text); if(!obj||typeof obj!=='object'||!obj.settings) throw new Error('Bu bir planlayıcı yedeği değil'); S=mergeDefaults(obj); pasteOpen=false; render(); }
+function applyImport(text){ const obj=JSON.parse(text); if(!obj||typeof obj!=='object'||!obj.settings) throw new Error('Bu bir planlayıcı yedeği değil'); if(!obj.items||!Array.isArray(obj.errors)||!Array.isArray(obj.free)||!Array.isArray(obj.settings.order)||!obj.settings.order.every(k=>TOPIC_BY[k]))throw Error('Eksik yedek');const before=S;const incoming=mergeDefaults(obj);if(!confirm(incoming.errors.length+' hata kartı yüklenecek. Mevcut veriler değiştirilsin mi?'))return;localStorage.setItem(KEY+'-before-import',JSON.stringify(before));S=incoming;mi=ai=0;errDraft=null;errRun=null;errEditId=null;errOrd={date:null,ids:[]}; pasteOpen=false; try{render()}catch(e){S=before;render();throw e} }
 document.addEventListener('click', e=>{
   const b=e.target.closest('[data-act]'); const nav=e.target.closest('.nav button');
   if(nav){ view=nav.dataset.v; render(); return; }
@@ -1724,7 +1884,7 @@ document.addEventListener('click', e=>{
   if(a==='sw-reset'){ SW={acc:0,start:null}; swSave(); swRedraw(); return; }
   if(a==='qblog'){ const k=b.dataset.key; const ci=$(`[data-qbc="${k}"]`), mi=$(`[data-qbm="${k}"]`); const c=Number(ci&&ci.value), m=Number(mi&&mi.value); if(!c){ if(ci) ci.focus(); return; } addLog(id,c,m||Math.round(c*S.settings.minPerQ)); render(); return; }
   if(a==='qb-skip'){ if(S.qbSkip[id]) delete S.qbSkip[id]; else S.qbSkip[id]=true; render(); return; }
-  if(a==='qlog'){ const c=Number($(`[data-qc="${id}"]`).value), m=Number($(`[data-qm="${id}"]`).value); if(!c){ $(`[data-qc="${id}"]`).focus(); return; } addLog(id,c,m||Math.round(c*S.settings.minPerQ)); render(); }
+  if(a==='qlog'){ const c=Number($(`[data-qc="${id}"]`).value), m=Number($(`[data-qm="${id}"]`).value); if(!Number.isInteger(c)||c<1||m<0||c>P.items.find(i=>i.id===id).target-doneCount(id)){alert('Kalan soru sayısını ve süreyi kontrol et.'); $(`[data-qc="${id}"]`).focus(); return; } addLog(id,c,m||Math.round(c*S.settings.minPerQ)); render(); }
   else if(a==='free'){ const m=Number($('#free-min').value)||0, note=$('#free-note').value.trim(); if(!m&&!note){ $('#free-min').focus(); return; } S.free.push({id:uid(), d:logDate(), m, note, ts:Date.now()}); render(); }
   else if(a==='le-del'){ const it=S.items[b.dataset.item]; if(it&&it.log&&confirm('Bu kaydı sil? Öğe kuyruğa geri döner.')){ it.log=it.log.filter(e=>e.id!==b.dataset.eid); render(); } }
   else if(a==='fe-del'){ if(confirm('Serbest çalışma kaydını sil?')){ S.free=S.free.filter(e=>e.id!==b.dataset.eid); render(); } }
@@ -1747,12 +1907,12 @@ document.addEventListener('click', e=>{
   else if(a==='bo-del'){ S.settings.blackouts=S.settings.blackouts.filter(x=>x.id!==id); render(); }
   else if(a==='ord'){ const o=S.settings.order, i=o.indexOf(b.dataset.c), j=i+Number(b.dataset.n); if(j<0||j>=o.length) return; [o[i],o[j]]=[o[j],o[i]]; render(); }
   else if(a==='export'){ const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}); const u=URL.createObjectURL(blob); const l=document.createElement('a'); l.href=u; l.download=`cfa-planner-${todayIso()}.json`; l.click(); URL.revokeObjectURL(u); markBackup(); render(); }
-  else if(a==='reset'){ if(confirm('Tüm ilerleme ve ayarlar silinecek. Emin misin?')){ S=DEFAULTS(); render(); } }
+  else if(a==='reset'){ if(confirm('Tüm ilerleme ve ayarlar silinecek. Emin misin?')){ S=mergeDefaults(DEFAULTS()); mi=ai=0;render(); } }
 });
 document.addEventListener('change', e=>{
   const t=e.target;
   if(t.dataset.act==='vid'){ const id=t.dataset.id; if(t.checked){ const inp=$(`[data-min="${id}"]`); const it=P.items.find(i=>i.id===id); addLog(id,1,Number(inp&&inp.value)||Math.round(it.est)); } else { if(S.items[id]) S.items[id].log=[]; } render(); }
-  else if(t.dataset.s!==undefined){ const k=t.dataset.s; let v=t.type==='checkbox'?t.checked:t.value; if(t.type==='number') v=Number(v); S.settings[k]=v; if(k==='examDate'&&S.settings.reviewStart>=v) S.settings.reviewStart=addDays(v,-20); render(); }
+  else if(t.dataset.s!==undefined){ const k=t.dataset.s; let v=t.type==='checkbox'?t.checked:t.value; if(t.type==='number') v=Number(v); if(t.type==='number'&&(!t.value||!t.checkValidity())||t.type==='date'&&!v){render();return}S.settings[k]=v; if(k==='examDate'&&S.settings.reviewStart>=v) S.settings.reviewStart=addDays(v,-20); render(); }
   else if(t.dataset.rest!==undefined){ const d=Number(t.dataset.rest); const r=S.settings.restDays; if(t.checked&&!r.includes(d)) r.push(d); if(!t.checked) S.settings.restDays=r.filter(x=>x!==d); render(); }
   else if(t.dataset.bo){ const b=S.settings.blackouts.find(x=>x.id===t.dataset.bo); b[t.dataset.f]=t.value; if(b.to<b.from) b.to=b.from; render(); }
   else if(t.dataset.mock){ const m=S.mocks.find(x=>x.id===t.dataset.mock); m[t.dataset.f]=t.value; render(); }
